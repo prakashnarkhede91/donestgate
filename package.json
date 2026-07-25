@@ -1,0 +1,29 @@
+{
+  "name": "nestgate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NestGate – Smart Community Management System (Monorepo)",
+  "workspaces": [
+    "packages/*",
+    "apps/web",
+    "apps/resident"
+  ],
+  "scripts": {
+    "api":        "yarn workspace @nestgate/api dev",
+    "api:build":  "yarn workspace @nestgate/api build",
+    "api:start":  "yarn workspace @nestgate/api start",
+    "api:migrate":"yarn workspace @nestgate/api migrate",
+    "api:seed":   "yarn workspace @nestgate/api seed",
+    "web":        "yarn workspace @nestgate/web dev",
+    "web:build":  "yarn workspace @nestgate/web build",
+    "web:preview":"yarn workspace @nestgate/web preview",
+    "dev":        "concurrently \"yarn api\" \"yarn web\""
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "yarn": ">=1.22.0"
+  }
+}
