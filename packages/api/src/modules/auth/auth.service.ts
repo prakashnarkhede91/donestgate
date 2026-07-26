@@ -14,16 +14,13 @@ function generateOtp(): string {
   return Math.floor(100000 + Math.random() * 900000).toString(); // 6-digit
 }
 
-export async function sendOtp(phone: string, role: UserRole): Promise<{ message: string }> {
+export async function sendOtp(phone: string, role: UserRole): Promise<{ message: string; otp: string }> {
   // Check rate limit
   const attemptsKey = RedisKeys.otpAttempts(phone);
-  const attempts    = parseInt((await redis.get(attemptsKey)) || '0', 10);
+  const attempts = parseInt((await redis.get(attemptsKey)) || '0', 10);
 
   if (attempts >= env.otp.maxAttempts) {
-    throw new AppError(
-      'Too many OTP requests. Please wait 10 minutes before trying again.',
-      StatusCodes.TOO_MANY_REQUESTS
-    );
+    throw new AppError('Too many OTP requests. Please wait 10 minutes before trying again.', StatusCodes.TOO_MANY_REQUESTS);
   }
 
   const otp = generateOtp();
@@ -34,7 +31,7 @@ export async function sendOtp(phone: string, role: UserRole): Promise<{ message:
 
   // Upsert user record so phone exists before OTP is used
   await prisma.user.upsert({
-    where:  { phone },
+    where: { phone },
     update: { updatedAt: new Date() },
     create: { phone, role },
   });
@@ -42,7 +39,7 @@ export async function sendOtp(phone: string, role: UserRole): Promise<{ message:
   if (env.isDev) {
     // In dev: log OTP to console instead of sending SMS (saves cost)
     logger.info(`📱 [DEV] OTP for ${phone}: ${otp}`);
-    return { message: `OTP sent to ${phone} (check server logs in dev mode)` };
+    return { message: `OTP sent to ${phone} (check server logs in dev mode)`, otp };
   }
 
   // Production: send via Twilio
@@ -51,21 +48,17 @@ export async function sendOtp(phone: string, role: UserRole): Promise<{ message:
     await twilio.messages.create({
       body: `Your NestGate verification code is: ${otp}. Valid for 5 minutes. Do not share this OTP.`,
       from: env.twilio.phone,
-      to:   phone,
+      to: phone,
     });
   } catch (err: any) {
     logger.error('Twilio SMS failed', { phone, error: err.message });
     throw new AppError('Failed to send OTP. Please try again.', StatusCodes.SERVICE_UNAVAILABLE);
   }
 
-  return { message: `OTP sent to ${phone}` };
+  return { message: `OTP sent to ${phone}`, otp: otp };
 }
 
-export async function verifyOtp(
-  phone: string,
-  otp: string,
-  fcmToken?: string
-): Promise<{ accessToken: string; refreshToken: string; user: object; isNewUser: boolean }> {
+export async function verifyOtp(phone: string, otp: string, fcmToken?: string): Promise<{ accessToken: string; refreshToken: string; user: object; isNewUser: boolean }> {
   const storedOtp = await redis.get(RedisKeys.otp(phone));
 
   if (!storedOtp) {
@@ -85,7 +78,7 @@ export async function verifyOtp(
     where: { phone },
     include: {
       resident: { include: { flat: { include: { block: true } } } },
-      guard:    true,
+      guard: true,
     },
   });
 
@@ -98,34 +91,30 @@ export async function verifyOtp(
   // Update login timestamp + FCM token
   await prisma.user.update({
     where: { id: user.id },
-    data:  { lastLoginAt: new Date(), ...(fcmToken && { fcmToken }) },
+    data: { lastLoginAt: new Date(), ...(fcmToken && { fcmToken }) },
   });
 
   const tokens = await generateTokens(user.id, user.role, user.societyId);
 
   return {
-    accessToken:  tokens.accessToken,
+    accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken,
     isNewUser,
     user: {
-      id:        user.id,
-      phone:     user.phone,
-      name:      user.name,
-      role:      user.role,
+      id: user.id,
+      phone: user.phone,
+      name: user.name,
+      role: user.role,
       societyId: user.societyId,
-      resident:  user.resident,
-      guard:     user.guard,
+      resident: user.resident,
+      guard: user.guard,
     },
   };
 }
 
 // ── JWT ──────────────────────────────────────────────────────────
 
-async function generateTokens(
-  userId: string,
-  role: UserRole,
-  societyId: string | null
-): Promise<{ accessToken: string; refreshToken: string }> {
+async function generateTokens(userId: string, role: UserRole, societyId: string | null): Promise<{ accessToken: string; refreshToken: string }> {
   const payload = { userId, role, societyId };
 
   const accessToken = jwt.sign(payload, env.jwt.secret, {
@@ -139,16 +128,11 @@ async function generateTokens(
   return { accessToken, refreshToken };
 }
 
-export async function refreshAccessToken(
-  refreshToken: string
-): Promise<{ accessToken: string; refreshToken: string }> {
+export async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
   // We need to find the userId linked to this refresh token
   // In production, store a reverse index. For MVP, embed userId in refresh token.
   // Simple approach: scan (for MVP only; replace with a lookup table in production)
-  throw new AppError(
-    'Refresh token lookup not yet implemented. See auth.service.ts comment.',
-    StatusCodes.NOT_IMPLEMENTED
-  );
+  throw new AppError('Refresh token lookup not yet implemented. See auth.service.ts comment.', StatusCodes.NOT_IMPLEMENTED);
 }
 
 /**
@@ -157,9 +141,7 @@ export async function refreshAccessToken(
  * The client must also send their userId or encode it in the refresh token (e.g., signed JWT).
  * Here we use a signed refresh token for MVP simplicity:
  */
-export async function refreshAccessTokenV2(
-  rawRefreshToken: string
-): Promise<{ accessToken: string; refreshToken: string }> {
+export async function refreshAccessTokenV2(rawRefreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
   let payload: { userId: string; role: UserRole; societyId: string | null };
 
   try {
@@ -188,13 +170,13 @@ export async function getMe(userId: string): Promise<object> {
     include: {
       resident: {
         include: {
-          flat:  { include: { block: true } },
+          flat: { include: { block: true } },
           society: { select: { id: true, name: true, address: true } },
         },
       },
       guard: {
         include: {
-          gate:    { select: { id: true, name: true, type: true } },
+          gate: { select: { id: true, name: true, type: true } },
           society: { select: { id: true, name: true } },
         },
       },
